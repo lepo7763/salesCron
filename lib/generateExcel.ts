@@ -147,8 +147,8 @@ export async function generateExcel(
             const key = dateKey(date);
             const data = dataByDate.get(key);
 
-            // Date number only, matching old workbook
-            row.getCell(1).value = date.getDate();
+            row.getCell(1).value = date;
+            row.getCell(1).numFmt = "mmm d";
 
             if (data) {
                 // B — Gross
