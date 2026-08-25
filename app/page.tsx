@@ -14,6 +14,8 @@ import {
     PopoverTrigger,
 } from "@/components/ui/popover";
 
+import { ThemeToggle } from "@/components/theme-toggle";
+
 import {
     AlertDialog,
     AlertDialogAction,
@@ -101,6 +103,9 @@ export default function Home() {
 
     return (
         <main className="min-h-screen bg-muted/30 flex items-center justify-center p-6">
+            <div className="fixed top-6 right-6 z-50">
+                <ThemeToggle />
+            </div>
 
             <div className="w-full max-w-md rounded-xl border bg-background p-6 shadow-sm">
 
