@@ -2,6 +2,7 @@ import { getDailySales } from "@/lib/getDailySales";
 import { saveDailySales } from "@/lib/saveDailySales";
 import { getYesterdayChicago } from "@/lib/date";
 import { STORES } from "@/lib/stores";
+import { saveSyncStatus } from "@/lib/saveSyncStatus";
 
 export const runtime = "nodejs";
 
@@ -35,11 +36,27 @@ export async function GET(request: Request) {
                 sales
             );
 
+            await saveSyncStatus(
+                storeName,
+                sqlDate,
+                "saved"
+            );
+
             results[storeName] = {
                 status: "saved",
             };
         } catch (error) {
-            console.error(`Failed to sync ${storeName}`, error);
+            console.error(
+                `Failed to sync ${storeName}:`,
+                error
+            );
+
+            await saveSyncStatus(
+                storeName,
+                sqlDate,
+                "failed",
+                String(error)
+            );
 
             results[storeName] = {
                 status: "failed",
