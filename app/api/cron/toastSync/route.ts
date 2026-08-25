@@ -6,16 +6,16 @@ import { STORES } from "@/lib/stores";
 export const runtime = "nodejs";
 
 export async function GET(request: Request) {
-    // Protect the cron endpoint
-    if (process.env.CRON_SECRET) {
-        const authHeader = request.headers.get("authorization");
+    const authHeader = request.headers.get("authorization");
 
-        if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
-            return Response.json(
-                { error: "Unauthorized" },
-                { status: 401 }
-            );
-        }
+    if (
+        process.env.CRON_SECRET &&
+        authHeader !== `Bearer ${process.env.CRON_SECRET}`
+    ) {
+        return Response.json(
+            { error: "Unauthorized" },
+            { status: 401 }
+        );
     }
 
     const { toastDate, sqlDate } = getYesterdayChicago();
@@ -24,13 +24,11 @@ export async function GET(request: Request) {
 
     for (const [storeName, store] of Object.entries(STORES)) {
         try {
-            // Download + calculate yesterday's Toast data
             const sales = await getDailySales(
                 store.exportId,
                 toastDate
             );
 
-            // Save/update the database row
             await saveDailySales(
                 storeName,
                 sqlDate,
@@ -39,14 +37,9 @@ export async function GET(request: Request) {
 
             results[storeName] = {
                 status: "saved",
-                sales,
             };
-
         } catch (error) {
-            console.error(
-                `Failed to sync ${storeName}:`,
-                error
-            );
+            console.error(`Failed to sync ${storeName}`, error);
 
             results[storeName] = {
                 status: "failed",
@@ -55,8 +48,12 @@ export async function GET(request: Request) {
         }
     }
 
+    const allSucceeded = Object.values(results).every(
+        (result) => result.status === "saved"
+    );
+
     return Response.json({
-        success: true,
+        success: allSucceeded,
         toastDate,
         sqlDate,
         stores: results,
