@@ -3,7 +3,7 @@ import { sql } from "@/lib/db";
 export async function saveSyncStatus(
     store: string,
     date: string,
-    status: "saved" | "failed",
+    status: "saved" | "partial" | "failed",
     error: string | null = null
 ) {
     await sql`

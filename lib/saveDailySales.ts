@@ -1,31 +1,18 @@
 import { sql } from "@/lib/db";
+import type { DailySales } from "@/lib/getDailySales";
 
 export async function saveDailySales(
     store: string,
     date: string,
-    sales: {
-        gross: number;
-        totalAmount: number;
-        netSales: number;
-        discounts: number;
-        tax: number;
-        creditCardTotal: number;
-        refundTotal: number;
-        fees: number;
-        doorDash: number;
-        grubhub: number;
-        waitr: number;
-        employeeDiscount: number;
-        voidAmount: number;
-    }
+    sales: DailySales
 ) {
     await sql`
         INSERT INTO daily_sales (
             store,
             business_date,
             gross,
-            net_sales,
             total_amount,
+            net_sales,
             discounts,
             tax,
             credit_card_total,
@@ -41,8 +28,8 @@ export async function saveDailySales(
             ${store},
             ${date},
             ${sales.gross},
-            ${sales.netSales},
             ${sales.totalAmount},
+            ${sales.netSales},
             ${sales.discounts},
             ${sales.tax},
             ${sales.creditCardTotal},
@@ -56,10 +43,11 @@ export async function saveDailySales(
         )
 
         ON CONFLICT (store, business_date)
+
         DO UPDATE SET
             gross = EXCLUDED.gross,
-            net_sales = EXCLUDED.net_sales,
             total_amount = EXCLUDED.total_amount,
+            net_sales = EXCLUDED.net_sales,
             discounts = EXCLUDED.discounts,
             tax = EXCLUDED.tax,
             credit_card_total = EXCLUDED.credit_card_total,

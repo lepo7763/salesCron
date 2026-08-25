@@ -3,6 +3,10 @@ import { saveDailySales } from "@/lib/saveDailySales";
 import { getYesterdayChicago } from "@/lib/date";
 import { STORES } from "@/lib/stores";
 import { saveSyncStatus } from "@/lib/saveSyncStatus";
+import {
+    clearSyncIssues,
+    saveSyncIssue,
+} from "@/lib/saveSyncIssues";
 
 export const runtime = "nodejs";
 
@@ -10,7 +14,7 @@ export async function GET(request: Request) {
     const authHeader = request.headers.get("authorization");
 
     if (
-        process.env.CRON_SECRET &&
+        !process.env.CRON_SECRET ||
         authHeader !== `Bearer ${process.env.CRON_SECRET}`
     ) {
         return Response.json(
@@ -30,24 +34,48 @@ export async function GET(request: Request) {
                 toastDate
             );
 
+            // Save all values that were successfully collected
             await saveDailySales(
                 storeName,
                 sqlDate,
                 sales
             );
 
+            // Clear issues from previous attempts
+            await clearSyncIssues(
+                storeName,
+                sqlDate
+            );
+
+            // Save current field-level issues
+            for (const issue of sales.issues) {
+                await saveSyncIssue(
+                    storeName,
+                    sqlDate,
+                    issue.field,
+                    issue.message
+                );
+            }
+
+            const status =
+                sales.issues.length === 0
+                    ? "saved"
+                    : "partial";
+
             await saveSyncStatus(
                 storeName,
                 sqlDate,
-                "saved"
+                status
             );
 
             results[storeName] = {
-                status: "saved",
+                status,
+                issues: sales.issues,
             };
+
         } catch (error) {
             console.error(
-                `Failed to sync ${storeName}:`,
+                `Failed to sync ${storeName}`,
                 error
             );
 

@@ -1,151 +1,161 @@
 import { connectToToast } from "@/lib/ToastSFTP";
 import { parse } from "csv-parse/sync";
 
+export type DailySales = {
+    gross: number | null;
+    totalAmount: number | null;
+    netSales: number | null;
+    discounts: number | null;
+    tax: number | null;
+
+    fees: number | null;
+    creditCardTotal: number | null;
+    refundTotal: number | null;
+
+    doorDash: number | null;
+    grubhub: number | null;
+    waitr: number | null;
+
+    employeeDiscount: number | null;
+    voidAmount: number | null;
+
+    issues: {
+        field: string;
+        message: string;
+    }[];
+};
+
 export async function getDailySales(
     exportId: string,
     date: string
-) {
+): Promise<DailySales> {
     const sftp = await connectToToast();
+
+    let gross: number | null = null;
+    let totalAmount: number | null = null;
+    let netSales: number | null = null;
+    let discounts: number | null = null;
+    let tax: number | null = null;
+
+    let fees: number | null = null;
+    let creditCardTotal: number | null = null;
+    let refundTotal: number | null = null;
+
+    let doorDash: number | null = null;
+    let grubhub: number | null = null;
+    let waitr: number | null = null;
+
+    let employeeDiscount: number | null = null;
+    let voidAmount: number | null = null;
+
+    const issues: {
+        field: string;
+        message: string;
+    }[] = [];
 
     try {
         // -----------------------
         // ORDERS
         // -----------------------
 
-        const orderFile = await sftp.get(
-            `/${exportId}/${date}/OrderDetails.csv`
-        );
+        try {
+            const file = await sftp.get(
+                `/${exportId}/${date}/OrderDetails.csv`
+            );
 
-        const orderText = Buffer.isBuffer(orderFile)
-            ? orderFile.toString("utf8")
-            : String(orderFile);
+            const text = Buffer.isBuffer(file)
+                ? file.toString("utf8")
+                : String(file);
 
-        const orderRows = parse(orderText, {
-            columns: true,
-            skip_empty_lines: true,
-        });
+            const rows = parse(text, {
+                columns: true,
+                skip_empty_lines: true,
+            }) as Record<string, string>[];
 
-        const validOrders = orderRows.filter((row: any) => {
-            const voided = (row["Voided"] || "").toLowerCase();
+            const validOrders = rows.filter((row) => {
+                const voided = (row["Voided"] || "").toLowerCase();
 
-            return voided !== "true" && voided !== "yes";
-        });
+                return voided !== "true" && voided !== "yes";
+            });
 
-        const netSales = validOrders.reduce(
-            (sum: number, row: any) =>
-                sum + (parseFloat(row["Amount"]) || 0),
-            0
-        );
+            netSales = validOrders.reduce(
+                (sum, row) =>
+                    sum + (parseFloat(row["Amount"]) || 0),
+                0
+            );
 
-        const discounts = validOrders.reduce(
-            (sum: number, row: any) =>
-                sum + (parseFloat(row["Discount Amount"]) || 0),
-            0
-        );
+            discounts = validOrders.reduce(
+                (sum, row) =>
+                    sum +
+                    (parseFloat(row["Discount Amount"]) || 0),
+                0
+            );
 
-        const gross = netSales + discounts;
-        
-        const tax = validOrders.reduce(
-            (sum: number, row: any) =>
-                sum + (parseFloat(row["Tax"]) || 0),
-            0
-        );
+            tax = validOrders.reduce(
+                (sum, row) =>
+                    sum + (parseFloat(row["Tax"]) || 0),
+                0
+            );
 
-        const totalAmount = netSales + tax;
+            gross = netSales + discounts;
+            totalAmount = netSales + tax;
+
+            gross = Number(gross.toFixed(2));
+            netSales = Number(netSales.toFixed(2));
+            discounts = Number(discounts.toFixed(2));
+            tax = Number(tax.toFixed(2));
+            totalAmount = Number(totalAmount.toFixed(2));
+
+        } catch (error) {
+            issues.push({
+                field: "orders",
+                message: `OrderDetails.csv failed: ${String(error)}`,
+            });
+        }
 
         // -----------------------
         // PAYMENTS
         // -----------------------
 
-        const paymentFile = await sftp.get(
-            `/${exportId}/${date}/PaymentDetails.csv`
-        );
+        try {
+            const file = await sftp.get(
+                `/${exportId}/${date}/PaymentDetails.csv`
+            );
 
-        const paymentText = Buffer.isBuffer(paymentFile)
-            ? paymentFile.toString("utf8")
-            : String(paymentFile);
+            const text = Buffer.isBuffer(file)
+                ? file.toString("utf8")
+                : String(file);
 
-        const paymentRows = parse(paymentText, {
-            columns: true,
-            skip_empty_lines: true,
-        });
+            const rows = parse(text, {
+                columns: true,
+                skip_empty_lines: true,
+            }) as Record<string, string>[];
 
-        const fees = paymentRows.reduce(
-            (sum: number, row: any) =>
-                sum + (parseFloat(row["V/MC/D Fees"]) || 0),
-            0
-        );
+            fees = rows.reduce(
+                (sum, row) =>
+                    sum + (parseFloat(row["V/MC/D Fees"]) || 0),
+                0
+            );
 
-        const creditCardTotal = paymentRows.reduce(
-            (sum: number, row: any) => {
+            creditCardTotal = rows.reduce((sum, row) => {
                 if (
-                    (row["Type"] || "").toLowerCase() ===
-                    "credit"
+                    (row["Type"] || "").toLowerCase() === "credit"
                 ) {
                     return sum + (parseFloat(row["Amount"]) || 0);
                 }
 
                 return sum;
-            },
-            0
-        );
+            }, 0);
 
-        const refundTotal = paymentRows.reduce(
-            (sum: number, row: any) =>
-                sum + (parseFloat(row["Refund Amount"]) || 0),
-            0
-        );
+            refundTotal = rows.reduce(
+                (sum, row) =>
+                    sum +
+                    (parseFloat(row["Refund Amount"]) || 0),
+                0
+            );
 
-        const checkFile = await sftp.get(
-            `/${exportId}/${date}/CheckDetails.csv`
-        );
-
-        const checkText = Buffer.isBuffer(checkFile)
-            ? checkFile.toString("utf8")
-            : String(checkFile);
-
-        const checkRows = parse(checkText, {
-            columns: true,
-            skip_empty_lines: true,
-        });
-
-        const employeeDiscount = checkRows.reduce(
-            (sum: number, row: any) => {
-                const reason = (row["Reason of Discount"] || "")
-                    .toLowerCase();
-
-                if (reason.includes("employee")) {
-                    return sum + (parseFloat(row["Discount"]) || 0);
-                }
-
-                return sum;
-            },
-            0
-        );  
-
-        const itemFile = await sftp.get(
-            `/${exportId}/${date}/AllItemsReport.csv`
-        );
-
-        const itemText = Buffer.isBuffer(itemFile)
-            ? itemFile.toString("utf8")
-            : String(itemFile);
-
-        const itemRows = parse(itemText, {
-            columns: true,
-            skip_empty_lines: true,
-        }) as Record<string, string>[];
-
-        const allMenusRow = itemRows.find(
-            (row) => row["Menu Name"] === "ALL MENUS"
-        );
-
-        const voidAmount =
-            parseFloat(allMenusRow?.["Void Amount"] ?? "0") || 0;
-
-        function sumOtherType(name: string) {
-            return paymentRows.reduce(
-                (sum: number, row: any) => {
+            function sumOtherType(name: string) {
+                return rows.reduce((sum, row) => {
                     const type = (
                         row["Other Type"] || ""
                     ).toLowerCase();
@@ -158,35 +168,129 @@ export async function getDailySales(
                     }
 
                     return sum;
-                },
-                0
-            );
+                }, 0);
+            }
+
+            doorDash = sumOtherType("DoorDash");
+            grubhub = sumOtherType("Grubhub");
+            waitr = sumOtherType("Waitr");
+
+            fees = Number(fees.toFixed(2));
+            creditCardTotal = Number(creditCardTotal.toFixed(2));
+            refundTotal = Number(refundTotal.toFixed(2));
+            doorDash = Number(doorDash.toFixed(2));
+            grubhub = Number(grubhub.toFixed(2));
+            waitr = Number(waitr.toFixed(2));
+
+        } catch (error) {
+            issues.push({
+                field: "payments",
+                message: `PaymentDetails.csv failed: ${String(error)}`,
+            });
         }
 
-        const doorDash = sumOtherType("DoorDash");
-        const grubhub = sumOtherType("Grubhub");
-        const waitr = sumOtherType("Waitr");
+        // -----------------------
+        // EMPLOYEE DISCOUNT
+        // -----------------------
+
+        try {
+            const file = await sftp.get(
+                `/${exportId}/${date}/CheckDetails.csv`
+            );
+
+            const text = Buffer.isBuffer(file)
+                ? file.toString("utf8")
+                : String(file);
+
+            const rows = parse(text, {
+                columns: true,
+                skip_empty_lines: true,
+            }) as Record<string, string>[];
+
+            employeeDiscount = rows.reduce((sum, row) => {
+                const reason = (
+                    row["Reason of Discount"] || ""
+                ).toLowerCase();
+
+                if (reason.includes("employee")) {
+                    return (
+                        sum +
+                        (parseFloat(row["Discount"]) || 0)
+                    );
+                }
+
+                return sum;
+            }, 0);
+
+            employeeDiscount = Number(
+                employeeDiscount.toFixed(2)
+            );
+
+        } catch (error) {
+            issues.push({
+                field: "employee_discount",
+                message: `CheckDetails.csv failed: ${String(error)}`,
+            });
+        }
+
+        // -----------------------
+        // VOIDS
+        // -----------------------
+
+        try {
+            const file = await sftp.get(
+                `/${exportId}/${date}/AllItemsReport.csv`
+            );
+
+            const text = Buffer.isBuffer(file)
+                ? file.toString("utf8")
+                : String(file);
+
+            const rows = parse(text, {
+                columns: true,
+                skip_empty_lines: true,
+            }) as Record<string, string>[];
+
+            const allMenusRow = rows.find(
+                (row) => row["Menu Name"] === "ALL MENUS"
+            );
+
+            voidAmount = Number(
+                (
+                    parseFloat(
+                        allMenusRow?.["Void Amount"] ?? "0"
+                    ) || 0
+                ).toFixed(2)
+            );
+
+        } catch (error) {
+            issues.push({
+                field: "void_amount",
+                message: `AllItemsReport.csv failed: ${String(error)}`,
+            });
+        }
 
         return {
-            gross: Number(gross.toFixed(2)),
-            totalAmount: Number(totalAmount.toFixed(2)),
-            netSales: Number(netSales.toFixed(2)),
-            discounts: Number(discounts.toFixed(2)),
-            tax: Number(tax.toFixed(2)),
+            gross,
+            totalAmount,
+            netSales,
+            discounts,
+            tax,
 
-            fees: Number(fees.toFixed(2)),
-            creditCardTotal: Number(
-                creditCardTotal.toFixed(2)
-            ),
-            refundTotal: Number(refundTotal.toFixed(2)),
+            fees,
+            creditCardTotal,
+            refundTotal,
 
-            doorDash: Number(doorDash.toFixed(2)),
-            grubhub: Number(grubhub.toFixed(2)),
-            waitr: Number(waitr.toFixed(2)),
+            doorDash,
+            grubhub,
+            waitr,
 
-            employeeDiscount: Number(employeeDiscount.toFixed(2)),
-            voidAmount: Number(voidAmount.toFixed(2)),
+            employeeDiscount,
+            voidAmount,
+
+            issues,
         };
+
     } finally {
         await sftp.end().catch(() => {});
     }
