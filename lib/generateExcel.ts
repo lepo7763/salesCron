@@ -229,7 +229,7 @@ export async function generateExcel(
             // L — shortage
             row.getCell(12).value = {
                 formula:
-                    `IF(B${excelRow}="","",SUM(E${excelRow}:K${excelRow})-B${excelRow})`,
+                    `IF(B${excelRow}="","",E${excelRow}+F${excelRow}+I${excelRow}+J${excelRow}+K${excelRow}-B${excelRow})`,
             };
 
 
