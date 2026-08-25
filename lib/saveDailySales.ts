@@ -15,6 +15,8 @@ export async function saveDailySales(
         doorDash: number;
         grubhub: number;
         waitr: number;
+        employeeDiscount: number;
+        voidAmount: number;
     }
 ) {
     await sql`
@@ -31,7 +33,9 @@ export async function saveDailySales(
             fees,
             doordash,
             grubhub,
-            waitr
+            waitr,
+            employee_discount,
+            void_amount
         )
         VALUES (
             ${store},
@@ -46,7 +50,9 @@ export async function saveDailySales(
             ${sales.fees},
             ${sales.doorDash},
             ${sales.grubhub},
-            ${sales.waitr}
+            ${sales.waitr},
+            ${sales.employeeDiscount},
+            ${sales.voidAmount}
         )
 
         ON CONFLICT (store, business_date)
@@ -62,6 +68,8 @@ export async function saveDailySales(
             doordash = EXCLUDED.doordash,
             grubhub = EXCLUDED.grubhub,
             waitr = EXCLUDED.waitr,
+            employee_discount = EXCLUDED.employee_discount,
+            void_amount = EXCLUDED.void_amount,
             synced_at = NOW()
     `;
 }

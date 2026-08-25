@@ -96,6 +96,53 @@ export async function getDailySales(
             0
         );
 
+        const checkFile = await sftp.get(
+            `/${exportId}/${date}/CheckDetails.csv`
+        );
+
+        const checkText = Buffer.isBuffer(checkFile)
+            ? checkFile.toString("utf8")
+            : String(checkFile);
+
+        const checkRows = parse(checkText, {
+            columns: true,
+            skip_empty_lines: true,
+        });
+
+        const employeeDiscount = checkRows.reduce(
+            (sum: number, row: any) => {
+                const reason = (row["Reason of Discount"] || "")
+                    .toLowerCase();
+
+                if (reason.includes("employee")) {
+                    return sum + (parseFloat(row["Discount"]) || 0);
+                }
+
+                return sum;
+            },
+            0
+        );  
+
+        const itemFile = await sftp.get(
+            `/${exportId}/${date}/AllItemsReport.csv`
+        );
+
+        const itemText = Buffer.isBuffer(itemFile)
+            ? itemFile.toString("utf8")
+            : String(itemFile);
+
+        const itemRows = parse(itemText, {
+            columns: true,
+            skip_empty_lines: true,
+        }) as Record<string, string>[];
+
+        const allMenusRow = itemRows.find(
+            (row) => row["Menu Name"] === "ALL MENUS"
+        );
+
+        const voidAmount =
+            parseFloat(allMenusRow?.["Void Amount"] ?? "0") || 0;
+
         function sumOtherType(name: string) {
             return paymentRows.reduce(
                 (sum: number, row: any) => {
@@ -136,6 +183,9 @@ export async function getDailySales(
             doorDash: Number(doorDash.toFixed(2)),
             grubhub: Number(grubhub.toFixed(2)),
             waitr: Number(waitr.toFixed(2)),
+
+            employeeDiscount: Number(employeeDiscount.toFixed(2)),
+            voidAmount: Number(voidAmount.toFixed(2)),
         };
     } finally {
         await sftp.end().catch(() => {});
