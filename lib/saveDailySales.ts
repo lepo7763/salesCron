@@ -10,10 +10,8 @@ export async function saveDailySales(
         INSERT INTO daily_sales (
             store,
             business_date,
-            gross,
             total_amount,
             net_sales,
-            discounts,
             tax,
             credit_card_total,
             refund_total,
@@ -27,10 +25,8 @@ export async function saveDailySales(
         VALUES (
             ${store},
             ${date},
-            ${sales.gross},
             ${sales.totalAmount},
             ${sales.netSales},
-            ${sales.discounts},
             ${sales.tax},
             ${sales.creditCardTotal},
             ${sales.refundTotal},
@@ -45,10 +41,8 @@ export async function saveDailySales(
         ON CONFLICT (store, business_date)
 
         DO UPDATE SET
-            gross = EXCLUDED.gross,
             total_amount = EXCLUDED.total_amount,
             net_sales = EXCLUDED.net_sales,
-            discounts = EXCLUDED.discounts,
             tax = EXCLUDED.tax,
             credit_card_total = EXCLUDED.credit_card_total,
             refund_total = EXCLUDED.refund_total,

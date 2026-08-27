@@ -3,14 +3,14 @@ import ExcelJS from "exceljs";
 type SalesRow = {
     store: string;
     business_date: string | Date;
+    net_sales: number | string | null;
+    tax: number | string | null;
     credit_card_total: number | string | null;
     refund_total: number | string | null;
     fees: number | string | null;
     doordash: number | string | null;
     grubhub: number | string | null;
     waitr: number | string | null;
-    net_sales: number | string | null;
-    tax: number | string | null;
 
     employee_discount: number | string | null;
     void_amount: number | string | null;
@@ -160,6 +160,7 @@ export async function generateExcel(
                     netSales !== null && salesTax !== null
                         ? netSales + salesTax
                         : null;
+                        
                 // G — CC DEP
                 //
                 // TEMPORARY candidate:

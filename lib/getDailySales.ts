@@ -2,10 +2,8 @@ import { connectToToast } from "@/lib/ToastSFTP";
 import { parse } from "csv-parse/sync";
 
 export type DailySales = {
-    gross: number | null;
     totalAmount: number | null;
     netSales: number | null;
-    discounts: number | null;
     tax: number | null;
 
     fees: number | null;
@@ -84,25 +82,15 @@ export async function getDailySales(
                 0
             );
 
-            discounts = validOrders.reduce(
-                (sum, row) =>
-                    sum +
-                    (parseFloat(row["Discount Amount"]) || 0),
-                0
-            );
-
             tax = validOrders.reduce(
                 (sum, row) =>
                     sum + (parseFloat(row["Tax"]) || 0),
                 0
             );
 
-            gross = netSales + discounts;
             totalAmount = netSales + tax;
 
-            gross = Number(gross.toFixed(2));
             netSales = Number(netSales.toFixed(2));
-            discounts = Number(discounts.toFixed(2));
             tax = Number(tax.toFixed(2));
             totalAmount = Number(totalAmount.toFixed(2));
 
@@ -271,10 +259,8 @@ export async function getDailySales(
         }
 
         return {
-            gross,
             totalAmount,
             netSales,
-            discounts,
             tax,
 
             fees,
