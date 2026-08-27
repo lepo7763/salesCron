@@ -3,13 +3,14 @@ import ExcelJS from "exceljs";
 type SalesRow = {
     store: string;
     business_date: string | Date;
-    gross: number | string | null;
     credit_card_total: number | string | null;
     refund_total: number | string | null;
     fees: number | string | null;
     doordash: number | string | null;
     grubhub: number | string | null;
     waitr: number | string | null;
+    net_sales: number | string | null;
+    tax: number | string | null;
 
     employee_discount: number | string | null;
     void_amount: number | string | null;
@@ -152,27 +153,32 @@ export async function generateExcel(
 
             if (data) {
                 // B — Gross
-                row.getCell(2).value =
-                    numberValue(data.gross);
+                const netSales = numberValue(data.net_sales);
+                const salesTax = numberValue(data.tax);
 
+                row.getCell(2).value =
+                    netSales !== null && salesTax !== null
+                        ? netSales + salesTax
+                        : null;
                 // G — CC DEP
                 //
                 // TEMPORARY candidate:
                 // credit cards - refunds - fees
-                //
-                // If you don't want to use this until
-                // we verify it against Toast, leave G blank.
                 const creditCard =
-                    numberValue(data.credit_card_total) ?? 0;
+                    numberValue(data.credit_card_total);
 
                 const refunds =
-                    numberValue(data.refund_total) ?? 0;
+                    numberValue(data.refund_total);
 
                 const fees =
-                    numberValue(data.fees) ?? 0;
+                    numberValue(data.fees);
 
                 row.getCell(7).value =
-                    creditCard - refunds - fees;
+                    creditCard !== null &&
+                    refunds !== null &&
+                    fees !== null 
+                        ? creditCard - refunds - fees 
+                        : null;
 
                 // H — Fees
                 row.getCell(8).value = fees;
