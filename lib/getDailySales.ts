@@ -29,10 +29,8 @@ export async function getDailySales(
 ): Promise<DailySales> {
     const sftp = await connectToToast();
 
-    let gross: number | null = null;
     let totalAmount: number | null = null;
     let netSales: number | null = null;
-    let discounts: number | null = null;
     let tax: number | null = null;
 
     let fees: number | null = null;
@@ -126,8 +124,12 @@ export async function getDailySales(
             );
 
             creditCardTotal = rows.reduce((sum, row) => {
+                const type = (row["Type"] || "").toLowerCase();
+                const status = (row["Status"] || "").toUpperCase();
+
                 if (
-                    (row["Type"] || "").toLowerCase() === "credit"
+                    type === "credit" &&
+                    status === "CAPTURED"
                 ) {
                     return sum + (parseFloat(row["Amount"]) || 0);
                 }
