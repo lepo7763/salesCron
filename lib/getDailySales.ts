@@ -8,7 +8,6 @@ export type DailySales = {
 
     fees: number | null;
     creditCardTotal: number | null;
-    refundTotal: number | null;
 
     doorDash: number | null;
     grubhub: number | null;
@@ -35,7 +34,6 @@ export async function getDailySales(
 
     let fees: number | null = null;
     let creditCardTotal: number | null = null;
-    let refundTotal: number | null = null;
 
     let doorDash: number | null = null;
     let grubhub: number | null = null;
@@ -137,13 +135,6 @@ export async function getDailySales(
                 return sum;
             }, 0);
 
-            refundTotal = rows.reduce(
-                (sum, row) =>
-                    sum +
-                    (parseFloat(row["Refund Amount"]) || 0),
-                0
-            );
-
             function sumOtherType(name: string) {
                 return rows.reduce((sum, row) => {
                     const type = (
@@ -167,7 +158,6 @@ export async function getDailySales(
 
             fees = Number(fees.toFixed(2));
             creditCardTotal = Number(creditCardTotal.toFixed(2));
-            refundTotal = Number(refundTotal.toFixed(2));
             doorDash = Number(doorDash.toFixed(2));
             grubhub = Number(grubhub.toFixed(2));
             waitr = Number(waitr.toFixed(2));
@@ -267,7 +257,6 @@ export async function getDailySales(
 
             fees,
             creditCardTotal,
-            refundTotal,
 
             doorDash,
             grubhub,

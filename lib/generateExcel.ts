@@ -6,7 +6,6 @@ type SalesRow = {
     net_sales: number | string | null;
     tax: number | string | null;
     credit_card_total: number | string | null;
-    refund_total: number | string | null;
     fees: number | string | null;
     doordash: number | string | null;
     grubhub: number | string | null;
@@ -164,21 +163,17 @@ export async function generateExcel(
                 // G — CC DEP
                 //
                 // TEMPORARY candidate:
-                // credit cards - refunds - fees
+                // credit cards - fees
                 const creditCard =
                     numberValue(data.credit_card_total);
-
-                const refunds =
-                    numberValue(data.refund_total);
 
                 const fees =
                     numberValue(data.fees);
 
                 row.getCell(7).value =
                     creditCard !== null &&
-                    refunds !== null &&
                     fees !== null 
-                        ? creditCard - refunds - fees 
+                        ? creditCard - fees 
                         : null;
 
                 // H — Fees

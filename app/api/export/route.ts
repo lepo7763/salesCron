@@ -27,7 +27,6 @@ export async function GET(request: Request) {
                 net_sales,
                 tax,
                 credit_card_total,
-                refund_total,
                 fees,
                 doordash,
                 grubhub,
