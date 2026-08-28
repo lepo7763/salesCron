@@ -129,9 +129,9 @@ export async function getDailySales(
 
                 if (
                     type === "credit" &&
-                    status === "CAPTURED"
+                    (status === "CAPTURED" || status === "AUTHORIZED")
                 ) {
-                    return sum + (parseFloat(row["Amount"]) || 0);
+                    return sum + (parseFloat(row["Total"]) || 0);
                 }
 
                 return sum;
