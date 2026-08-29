@@ -8,10 +8,12 @@ import {
 type SalesRow = {
     store: string;
     business_date: string | Date;
+    total_amount: number | string | null;
     net_sales: number | string | null;
     tax: number | string | null;
     credit_card_total: number | string | null;
     fees: number | string | null;
+    cc_deposit: number | string | null;
     doordash: number | string | null;
     grubhub: number | string | null;
     waitr: number | string | null;
@@ -245,21 +247,9 @@ export async function generateExcel(
             let creditCard: number | null = null;
 
             if (data) {
-                // B — Gross
-                const netSales =
-                    numberValue(
-                        data.net_sales
-                    );
-
-                const salesTax =
-                    numberValue(data.tax);
-
+                // B — Gross includes sales, tax, tips, and gratuity.
                 row.getCell(2).value =
-                    netSales !== null &&
-                    salesTax !== null
-                        ? netSales +
-                          salesTax
-                        : null;
+                    numberValue(data.total_amount);
 
                 // F — TOT CC
                 //
@@ -354,15 +344,11 @@ export async function generateExcel(
 
                     // G — CC DEP.
                     //
-                    // CC DEP = TOT CC - final
-                    // Toast processing fees.
                     row.getCell(7).value =
-                        creditCard !== null
-                            ? roundMoney(
-                                  creditCard -
-                                      fees
-                              )
-                            : null;
+                        numberValue(data.cc_deposit) ??
+                        (creditCard !== null
+                            ? roundMoney(creditCard - fees)
+                            : null);
                 } else if (
                     creditCard !== null &&
                     Math.abs(creditCard) >
@@ -399,17 +385,11 @@ export async function generateExcel(
              * dates from displaying 0 everywhere.
              */
 
-            // C — TAX
-            row.getCell(3).value = {
-                formula:
-                    `IF(B${excelRow}="","",D${excelRow}*0.1)`,
-            };
-
-            // D — NET
-            row.getCell(4).value = {
-                formula:
-                    `IF(B${excelRow}="","",B${excelRow}/1.1)`,
-            };
+            // C — TAX and D — NET come directly from Toast SFTP fields.
+            if (data) {
+                row.getCell(3).value = numberValue(data.tax);
+                row.getCell(4).value = numberValue(data.net_sales);
+            }
 
             // E — DEPOSIT intentionally blank
 

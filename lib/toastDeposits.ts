@@ -12,6 +12,7 @@ export type ExactDepositRow = {
     date: string;
     payments: number;
     fees: number;
+    payout: number;
 };
 
 export type AmbiguousDepositGroup = {
@@ -27,6 +28,7 @@ export type AmbiguousDepositGroup = {
     salesDateLabel: string;
     fees: number;
     payout: number;
+    payments: number;
     rowCount: number;
 
     settledDate: string;
@@ -453,6 +455,7 @@ export function parseToastDepositsCsv(
             date,
             payments: row.payments,
             fees: row.fees,
+            payout: row.payout,
         });
 
         feeMap.set(
@@ -540,6 +543,9 @@ export function parseToastDepositsCsv(
             ),
             payout: roundMoney(
                 row.payout
+            ),
+            payments: roundMoney(
+                row.payments
             ),
             rowCount: 1,
             settledDate:

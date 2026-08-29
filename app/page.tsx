@@ -47,10 +47,18 @@ type AmbiguousGroup = {
     salesDateLabel: string;
     fees: number;
     payout: number;
+    payments: number;
     settledDate: string;
     salesPeriodStart: string;
     salesPeriodEnd: string;
     rowCount: number;
+};
+
+type ManualPayoutValue = {
+    date: string;
+    payments: string;
+    fees: string;
+    payout: string;
 };
 
 type DepositPreview = {
@@ -98,6 +106,9 @@ export default function Home() {
     const [showDepositIssues, setShowDepositIssues] =
         useState(false);
 
+    const [manualPayoutValues, setManualPayoutValues] =
+        useState<Record<string, ManualPayoutValue>>({});
+
     const [loading, setLoading] = useState(false);
 
     function getSelectedRange() {
@@ -121,6 +132,7 @@ export default function Home() {
         setDepositPreview(null);
         setDepositError(null);
         setShowDepositIssues(false);
+        setManualPayoutValues({});
     }
 
     async function handleDepositFile(file: File | null) {
@@ -200,7 +212,7 @@ export default function Home() {
     async function downloadWorkbook() {
         const range = getSelectedRange();
 
-        if (!range || !depositFile || !depositPreview) {
+        if (!range) {
             return;
         }
 
@@ -208,7 +220,24 @@ export default function Home() {
 
         formData.append("start", range.start);
         formData.append("end", range.end);
-        formData.append("file", depositFile);
+        if (depositFile) {
+            formData.append("file", depositFile);
+            formData.append(
+                "manualPayoutValues",
+                JSON.stringify(
+                    Object.fromEntries(
+                        Object.entries(manualPayoutValues).map(
+                            ([id, value]) => [id, {
+                                date: value.date,
+                                payments: value.payments === "" ? null : Number(value.payments),
+                                fees: value.fees === "" ? null : Number(value.fees),
+                                payout: value.payout === "" ? null : Number(value.payout),
+                            }]
+                        )
+                    )
+                )
+            );
+        }
 
         const response = await fetch("/api/export", {
             method: "POST",
@@ -253,7 +282,7 @@ export default function Home() {
     async function handleExport() {
         const range = getSelectedRange();
 
-        if (!range || !depositFile || !depositPreview) {
+        if (!range) {
             return;
         }
 
@@ -319,8 +348,6 @@ export default function Home() {
 
     const canExport =
         rangeSelected &&
-        Boolean(depositFile) &&
-        Boolean(depositPreview) &&
         !previewLoading &&
         !loading;
 
@@ -570,6 +597,127 @@ export default function Home() {
                                                                 {group.rowCount >
                                                                     1 &&
                                                                     ` across ${group.rowCount} settlement rows`}
+                                                            </div>
+
+                                                            <div className="mt-2 text-xs text-muted-foreground">
+                                                                Enter any two money values. The third will be calculated automatically.
+                                                            </div>
+
+                                                            <div className="mt-3 grid gap-2">
+                                                                <label className="text-xs font-medium">
+                                                                    Business date
+                                                                    <Popover>
+                                                                        <PopoverTrigger
+                                                                            render={
+                                                                                <Button
+                                                                                    type="button"
+                                                                                    variant="outline"
+                                                                                    className="mt-1 w-full justify-start text-left font-normal"
+                                                                                />
+                                                                            }
+                                                                        >
+                                                                            <CalendarIcon className="mr-2 h-4 w-4" />
+                                                                            {manualPayoutValues[group.id]?.date
+                                                                                ? displayIsoDate(manualPayoutValues[group.id].date)
+                                                                                : "Select date"}
+                                                                        </PopoverTrigger>
+
+                                                                        <PopoverContent className="w-auto p-0" align="start">
+                                                                            <Calendar
+                                                                                mode="single"
+                                                                                selected={
+                                                                                    manualPayoutValues[group.id]?.date
+                                                                                        ? new Date(`${manualPayoutValues[group.id].date}T12:00:00`)
+                                                                                        : undefined
+                                                                                }
+                                                                                defaultMonth={
+                                                                                    manualPayoutValues[group.id]?.date
+                                                                                        ? new Date(`${manualPayoutValues[group.id].date}T12:00:00`)
+                                                                                        : undefined
+                                                                                }
+                                                                                onSelect={(selected) => {
+                                                                                    if (!selected) {
+                                                                                        return;
+                                                                                    }
+
+                                                                                    setManualPayoutValues((current) => ({
+                                                                                        ...current,
+                                                                                        [group.id]: {
+                                                                                            date: format(selected, "yyyy-MM-dd"),
+                                                                                            payments: current[group.id]?.payments ?? "",
+                                                                                            fees: current[group.id]?.fees ?? "",
+                                                                                            payout: current[group.id]?.payout ?? "",
+                                                                                        },
+                                                                                    }));
+                                                                                }}
+                                                                                autoFocus
+                                                                            />
+                                                                        </PopoverContent>
+                                                                    </Popover>
+                                                                </label>
+
+                                                                <label className="text-xs font-medium">
+                                                                    Payments / TOT CC
+                                                                    <input
+                                                                        type="number"
+                                                                        step="0.01"
+                                                                        value={manualPayoutValues[group.id]?.payments ?? ""}
+                                                                        onChange={(event) =>
+                                                                            setManualPayoutValues((current) => ({
+                                                                                ...current,
+                                                                                [group.id]: {
+                                                                                    date: current[group.id]?.date ?? group.dates[0] ?? "",
+                                                                                    payments: event.target.value,
+                                                                                    fees: current[group.id]?.fees ?? "",
+                                                                                    payout: current[group.id]?.payout ?? "",
+                                                                                },
+                                                                            }))
+                                                                        }
+                                                                        className="mt-1 w-full rounded-md border bg-background px-2 py-1"
+                                                                    />
+                                                                </label>
+
+                                                                <label className="text-xs font-medium">
+                                                                    Fees
+                                                                    <input
+                                                                        type="number"
+                                                                        step="0.01"
+                                                                        value={manualPayoutValues[group.id]?.fees ?? ""}
+                                                                        onChange={(event) =>
+                                                                            setManualPayoutValues((current) => ({
+                                                                                ...current,
+                                                                                [group.id]: {
+                                                                                    date: current[group.id]?.date ?? group.dates[0] ?? "",
+                                                                                    payments: current[group.id]?.payments ?? "",
+                                                                                    fees: event.target.value,
+                                                                                    payout: current[group.id]?.payout ?? "",
+                                                                                },
+                                                                            }))
+                                                                        }
+                                                                        className="mt-1 w-full rounded-md border bg-background px-2 py-1"
+                                                                    />
+                                                                </label>
+
+                                                                <label className="text-xs font-medium">
+                                                                    Payout / CC DEP.
+                                                                    <input
+                                                                        type="number"
+                                                                        step="0.01"
+                                                                        value={manualPayoutValues[group.id]?.payout ?? ""}
+                                                                        onChange={(event) =>
+                                                                            setManualPayoutValues((current) => ({
+                                                                                ...current,
+                                                                                [group.id]: {
+                                                                                    date: current[group.id]?.date ?? group.dates[0] ?? "",
+                                                                                    payments: current[group.id]?.payments ?? "",
+                                                                                    fees: current[group.id]?.fees ?? "",
+                                                                                    payout: event.target.value,
+                                                                                },
+                                                                            }))
+                                                                        }
+                                                                        className="mt-1 w-full rounded-md border bg-background px-2 py-1"
+                                                                    />
+                                                                </label>
                                                             </div>
                                                         </div>
                                                     )

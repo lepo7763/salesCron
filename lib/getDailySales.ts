@@ -78,7 +78,15 @@ export async function getDailySales(
                 0
             );
 
-            totalAmount = netSales + tax;
+            const tipsAndGratuity = validOrders.reduce(
+                (sum, row) =>
+                    sum +
+                    (parseFloat(row["Tip"]) || 0) +
+                    (parseFloat(row["Gratuity"]) || 0),
+                0
+            );
+
+            totalAmount = netSales + tax + tipsAndGratuity;
 
             netSales = Number(netSales.toFixed(2));
             tax = Number(tax.toFixed(2));
