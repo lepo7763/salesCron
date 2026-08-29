@@ -2,7 +2,13 @@
 
 import { useState } from "react";
 import { format } from "date-fns";
-import { CalendarIcon, Download } from "lucide-react";
+import {
+    AlertTriangle,
+    CalendarIcon,
+    CheckCircle2,
+    Download,
+    Upload,
+} from "lucide-react";
 import type { DateRange } from "react-day-picker";
 
 import { Button } from "@/components/ui/button";
@@ -33,10 +39,65 @@ type Failure = {
     error?: string | null;
 };
 
+type AmbiguousGroup = {
+    id: string;
+    store: string;
+    location: string;
+    dates: string[];
+    salesDateLabel: string;
+    fees: number;
+    payout: number;
+    settledDate: string;
+    salesPeriodStart: string;
+    salesPeriodEnd: string;
+    rowCount: number;
+};
+
+type DepositPreview = {
+    ok: true;
+    fileName: string;
+    totalRows: number;
+    exactRowsInRange: number;
+    rawAmbiguousRowsInRange: number;
+    ambiguityGroupsInRange: AmbiguousGroup[];
+    unknownLocations: string[];
+};
+
+function money(value: number) {
+    return new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency: "USD",
+    }).format(value);
+}
+
+function displayIsoDate(value: string) {
+    return format(
+        new Date(`${value}T12:00:00`),
+        "MMM d"
+    );
+}
+
 export default function Home() {
     const [date, setDate] = useState<DateRange | undefined>();
+
     const [dialogOpen, setDialogOpen] = useState(false);
     const [failures, setFailures] = useState<Failure[]>([]);
+
+    const [depositFile, setDepositFile] =
+        useState<File | null>(null);
+
+    const [depositPreview, setDepositPreview] =
+        useState<DepositPreview | null>(null);
+
+    const [depositError, setDepositError] =
+        useState<string | null>(null);
+
+    const [previewLoading, setPreviewLoading] =
+        useState(false);
+
+    const [showDepositIssues, setShowDepositIssues] =
+        useState(false);
+
     const [loading, setLoading] = useState(false);
 
     function getSelectedRange() {
@@ -50,10 +111,149 @@ export default function Home() {
         };
     }
 
-    async function handleExport() {
+    function handleDateSelect(next: DateRange | undefined) {
+        setDate(next);
+
+        // A deposits preview is tied to the selected date range.
+        // Clear it if the range changes so we never export against
+        // a stale preview.
+        setDepositFile(null);
+        setDepositPreview(null);
+        setDepositError(null);
+        setShowDepositIssues(false);
+    }
+
+    async function handleDepositFile(file: File | null) {
+        setDepositFile(file);
+        setDepositPreview(null);
+        setDepositError(null);
+        setShowDepositIssues(false);
+
+        if (!file) {
+            return;
+        }
+
         const range = getSelectedRange();
 
         if (!range) {
+            setDepositError(
+                "Select the date range before uploading the Toast Payout Overview CSV."
+            );
+            return;
+        }
+
+        setPreviewLoading(true);
+
+        try {
+            const formData = new FormData();
+
+            formData.append("file", file);
+            formData.append("start", range.start);
+            formData.append("end", range.end);
+
+            const response = await fetch(
+                "/api/deposits/preview",
+                {
+                    method: "POST",
+                    body: formData,
+                }
+            );
+
+            const responseText = await response.text();
+            let result: {
+                error?: string;
+                [key: string]: unknown;
+            } = {};
+
+            try {
+                result = responseText
+                    ? JSON.parse(responseText)
+                    : {};
+            } catch {
+                throw new Error(
+                    responseText ||
+                        `Upload failed with status ${response.status}.`
+                );
+            }
+
+            if (!response.ok) {
+                throw new Error(
+                    result.error ??
+                        "Could not read the Toast Payout Overview CSV."
+                );
+            }
+
+            setDepositPreview(result as DepositPreview);
+        } catch (error) {
+            console.error(error);
+
+            setDepositError(
+                error instanceof Error
+                    ? error.message
+                    : "Could not read the Toast Payout Overview CSV."
+            );
+        } finally {
+            setPreviewLoading(false);
+        }
+    }
+
+    async function downloadWorkbook() {
+        const range = getSelectedRange();
+
+        if (!range || !depositFile || !depositPreview) {
+            return;
+        }
+
+        const formData = new FormData();
+
+        formData.append("start", range.start);
+        formData.append("end", range.end);
+        formData.append("file", depositFile);
+
+        const response = await fetch("/api/export", {
+            method: "POST",
+            body: formData,
+        });
+
+        if (!response.ok) {
+            const result = await response
+                .json()
+                .catch(() => null);
+
+            throw new Error(
+                result?.error ??
+                    "Could not generate the Excel workbook."
+            );
+        }
+
+        const blob = await response.blob();
+        const disposition =
+            response.headers.get("Content-Disposition") ?? "";
+
+        const match = disposition.match(
+            /filename="?([^"]+)"?/i
+        );
+
+        const fileName =
+            match?.[1] ??
+            `sales-${range.start}-to-${range.end}.xlsx`;
+
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+
+        anchor.href = url;
+        anchor.download = fileName;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+
+        URL.revokeObjectURL(url);
+    }
+
+    async function handleExport() {
+        const range = getSelectedRange();
+
+        if (!range || !depositFile || !depositPreview) {
             return;
         }
 
@@ -65,41 +265,67 @@ export default function Home() {
             );
 
             if (!response.ok) {
-                throw new Error("Failed to check sync status");
+                throw new Error(
+                    "Failed to check sync status"
+                );
             }
 
             const data = await response.json();
 
-            if (data.failed && data.failed.length > 0) {
+            if (
+                data.failed &&
+                data.failed.length > 0
+            ) {
                 setFailures(data.failed);
                 setDialogOpen(true);
                 return;
             }
 
-            window.location.href =
-                `/api/export?start=${range.start}&end=${range.end}`;
-
+            await downloadWorkbook();
         } catch (error) {
             console.error(error);
-            alert("Could not check the export status.");
 
+            alert(
+                error instanceof Error
+                    ? error.message
+                    : "Could not export the workbook."
+            );
         } finally {
             setLoading(false);
         }
     }
 
-    function exportAnyway() {
-        const range = getSelectedRange();
-
-        if (!range) {
-            return;
-        }
-
+    async function exportAnyway() {
         setDialogOpen(false);
+        setLoading(true);
 
-        window.location.href =
-            `/api/export?start=${range.start}&end=${range.end}`;
+        try {
+            await downloadWorkbook();
+        } catch (error) {
+            console.error(error);
+
+            alert(
+                error instanceof Error
+                    ? error.message
+                    : "Could not export the workbook."
+            );
+        } finally {
+            setLoading(false);
+        }
     }
+
+    const rangeSelected =
+        Boolean(date?.from && date?.to);
+
+    const canExport =
+        rangeSelected &&
+        Boolean(depositFile) &&
+        Boolean(depositPreview) &&
+        !previewLoading &&
+        !loading;
+
+    const inputKey =
+        `${date?.from?.getTime() ?? ""}-${date?.to?.getTime() ?? ""}`;
 
     return (
         <main className="min-h-screen bg-muted/30 flex items-center justify-center p-6">
@@ -108,19 +334,19 @@ export default function Home() {
             </div>
 
             <div className="w-full max-w-md rounded-xl border bg-background p-6 shadow-sm">
-
                 <div className="mb-6">
                     <h1 className="text-2xl font-semibold">
                         Sales Export
                     </h1>
 
                     <p className="mt-1 text-sm text-muted-foreground">
-                        Select a date range and export the sales workbook.
+                        Select a date range, upload the Toast
+                        Deposits report, and export the sales
+                        workbook.
                     </p>
                 </div>
 
                 <div className="space-y-2">
-
                     <label className="text-sm font-medium">
                         Date range
                     </label>
@@ -169,31 +395,224 @@ export default function Home() {
                             <Calendar
                                 mode="range"
                                 selected={date}
-                                onSelect={setDate}
+                                onSelect={handleDateSelect}
                                 numberOfMonths={2}
                                 autoFocus
                             />
                         </PopoverContent>
                     </Popover>
+                </div>
 
+                <div className="mt-5 space-y-2">
+                    <label
+                        htmlFor="deposits-file"
+                        className="text-sm font-medium"
+                    >
+                        Toast Payout Overview
+                    </label>
+
+                    <div className="rounded-md border p-3">
+                        <div className="flex items-center gap-2">
+                            <Upload className="h-4 w-4 text-muted-foreground" />
+
+                            <input
+                                key={inputKey}
+                                id="deposits-file"
+                                type="file"
+                                accept=".csv,text/csv"
+                                disabled={!rangeSelected || previewLoading}
+                                onChange={(event) =>
+                                    handleDepositFile(
+                                        event.target.files?.[0] ??
+                                            null
+                                    )
+                                }
+                                className="min-w-0 flex-1 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-2 file:text-sm file:font-medium hover:file:bg-muted/80 disabled:cursor-not-allowed disabled:opacity-50"
+                            />
+                        </div>
+
+                        {!rangeSelected && (
+                            <p className="mt-2 text-xs text-muted-foreground">
+                                Select the date range first.
+                            </p>
+                        )}
+
+                        {previewLoading && (
+                            <p className="mt-3 text-sm text-muted-foreground">
+                                Checking deposits report...
+                            </p>
+                        )}
+
+                        {depositError && (
+                            <div className="mt-3 flex gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
+                                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                                <span>{depositError}</span>
+                            </div>
+                        )}
+
+                        {depositPreview && (
+                            <div className="mt-3 space-y-2 text-sm">
+                                <div className="flex items-start gap-2">
+                                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+
+                                    <div>
+                                        <div className="font-medium">
+                                            Deposits report loaded
+                                        </div>
+
+                                        <div className="text-muted-foreground">
+                                            {
+                                                depositPreview.exactRowsInRange
+                                            }{" "}
+                                            normal payout rows matched.
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {depositPreview
+                                    .ambiguityGroupsInRange
+                                    .length === 0 ? (
+                                    <div className="flex items-start gap-2 text-muted-foreground">
+                                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                                        <span>
+                                            No multi-day payout
+                                            issues found.
+                                        </span>
+                                    </div>
+                                ) : (
+                                    <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3">
+                                        <div className="flex items-start gap-2">
+                                            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+
+                                            <div className="min-w-0 flex-1">
+                                                <div className="font-medium">
+                                                    {
+                                                        depositPreview.rawAmbiguousRowsInRange
+                                                    }{" "}
+                                                    multi-day payout rows
+                                                    form{" "}
+                                                    {
+                                                        depositPreview
+                                                            .ambiguityGroupsInRange
+                                                            .length
+                                                    }{" "}
+                                                    review issue
+                                                    {depositPreview
+                                                        .ambiguityGroupsInRange
+                                                        .length === 1
+                                                        ? ""
+                                                        : "s"}
+                                                    .
+                                                </div>
+
+                                                <div className="mt-1 text-xs text-muted-foreground">
+                                                    Affected FEES
+                                                    and CC DEP.
+                                                    cells will be
+                                                    left blank and
+                                                    highlighted
+                                                    yellow.
+                                                </div>
+
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    className="mt-3"
+                                                    onClick={() =>
+                                                        setShowDepositIssues(
+                                                            (
+                                                                current
+                                                            ) =>
+                                                                !current
+                                                        )
+                                                    }
+                                                >
+                                                    {showDepositIssues
+                                                        ? "Hide Issues"
+                                                        : `Review ${depositPreview.ambiguityGroupsInRange.length} Issues`}
+                                                </Button>
+                                            </div>
+                                        </div>
+
+                                        {showDepositIssues && (
+                                            <div className="mt-3 space-y-2">
+                                                {depositPreview.ambiguityGroupsInRange.map(
+                                                    (
+                                                        group
+                                                    ) => (
+                                                        <div
+                                                            key={
+                                                                group.id
+                                                            }
+                                                            className="rounded-md border bg-background p-3 text-xs"
+                                                        >
+                                                            <div className="font-medium">
+                                                                {
+                                                                    group.store
+                                                                }{" "}
+                                                                —{" "}
+                                                                {group.dates
+                                                                    .map(
+                                                                        displayIsoDate
+                                                                    )
+                                                                    .join(
+                                                                        ", "
+                                                                    )}
+                                                            </div>
+
+                                                            <div className="mt-1 text-muted-foreground">
+                                                                Combined
+                                                                fees:{" "}
+                                                                {money(
+                                                                    group.fees
+                                                                )}
+                                                                {group.rowCount >
+                                                                    1 &&
+                                                                    ` across ${group.rowCount} settlement rows`}
+                                                            </div>
+                                                        </div>
+                                                    )
+                                                )}
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+
+                                {depositPreview.unknownLocations.length >
+                                    0 && (
+                                    <div className="text-xs text-muted-foreground">
+                                        Ignored unknown
+                                        location
+                                        {depositPreview
+                                            .unknownLocations
+                                            .length === 1
+                                            ? ""
+                                            : "s"}
+                                        :{" "}
+                                        {depositPreview.unknownLocations.join(
+                                            ", "
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </div>
                 </div>
 
                 <Button
                     className="mt-6 w-full"
                     onClick={handleExport}
-                    disabled={
-                        !date?.from ||
-                        !date?.to ||
-                        loading
-                    }
+                    disabled={!canExport}
                 >
                     <Download className="mr-2 h-4 w-4" />
 
                     {loading
-                        ? "Checking..."
-                        : "Export Excel"}
+                        ? "Exporting..."
+                        : previewLoading
+                          ? "Checking CSV..."
+                          : "Export Excel"}
                 </Button>
-
             </div>
 
             <AlertDialog
@@ -201,47 +620,46 @@ export default function Home() {
                 onOpenChange={setDialogOpen}
             >
                 <AlertDialogContent>
-
                     <AlertDialogHeader>
-
                         <AlertDialogTitle>
                             Some data failed to sync
                         </AlertDialogTitle>
 
                         <AlertDialogDescription>
-                            The following store dates have missing data.
-                            You can cancel or export the workbook anyway.
+                            The following store dates have
+                            missing data. You can cancel or
+                            export the workbook anyway.
                         </AlertDialogDescription>
-
                     </AlertDialogHeader>
 
                     <div className="max-h-64 space-y-2 overflow-y-auto">
-
-                        {failures.map((failure, index) => (
-                            <div
-                                key={`${failure.store}-${failure.business_date}-${index}`}
-                                className="rounded-md border p-3 text-sm"
-                            >
-                                <div className="font-medium">
-                                    {failure.store}
-                                    {" — "}
-                                    {String(
-                                        failure.business_date
-                                    ).slice(0, 10)}
-                                </div>
-
-                                {failure.error && (
-                                    <div className="mt-1 text-muted-foreground">
-                                        {failure.error}
+                        {failures.map(
+                            (failure, index) => (
+                                <div
+                                    key={`${failure.store}-${failure.business_date}-${index}`}
+                                    className="rounded-md border p-3 text-sm"
+                                >
+                                    <div className="font-medium">
+                                        {failure.store}
+                                        {" — "}
+                                        {String(
+                                            failure.business_date
+                                        ).slice(0, 10)}
                                     </div>
-                                )}
-                            </div>
-                        ))}
 
+                                    {failure.error && (
+                                        <div className="mt-1 text-muted-foreground">
+                                            {
+                                                failure.error
+                                            }
+                                        </div>
+                                    )}
+                                </div>
+                            )
+                        )}
                     </div>
 
                     <AlertDialogFooter>
-
                         <AlertDialogCancel>
                             Cancel
                         </AlertDialogCancel>
@@ -251,12 +669,9 @@ export default function Home() {
                         >
                             Export Anyway
                         </AlertDialogAction>
-
                     </AlertDialogFooter>
-
                 </AlertDialogContent>
             </AlertDialog>
-
         </main>
     );
 }

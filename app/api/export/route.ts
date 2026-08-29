@@ -1,23 +1,62 @@
 import { sql } from "@/lib/db";
 import { generateExcel } from "@/lib/generateExcel";
+import { parseToastDepositsCsv } from "@/lib/toastDeposits";
 
 export const runtime = "nodejs";
 
-export async function GET(request: Request) {
+function validDate(value: string) {
+    return /^\d{4}-\d{2}-\d{2}$/.test(value);
+}
+
+export async function POST(request: Request) {
     try {
-        const { searchParams } = new URL(request.url);
+        const formData = await request.formData();
 
-        const start = searchParams.get("start");
-        const end = searchParams.get("end");
+        const start = String(formData.get("start") ?? "");
+        const end = String(formData.get("end") ?? "");
+        const file = formData.get("file");
 
-        if (!start || !end) {
+        if (
+            !validDate(start) ||
+            !validDate(end) ||
+            start > end
+        ) {
             return Response.json(
                 {
                     error:
-                        "Both start and end dates are required",
+                        "A valid start and end date are required.",
                 },
                 { status: 400 }
             );
+        }
+
+        if (!file || typeof file === "string") {
+            return Response.json(
+                {
+                    error:
+                        "Please upload the Toast Payout Overview CSV.",
+                },
+                { status: 400 }
+            );
+        }
+
+        const depositsBuffer = Buffer.from(
+            await file.arrayBuffer()
+        );
+
+        const deposits =
+            parseToastDepositsCsv(depositsBuffer);
+
+        for (const row of deposits.exactRows) {
+            await sql`
+                UPDATE daily_sales
+                SET
+                    credit_card_total = ${row.payments},
+                    fees = ${row.fees},
+                    synced_at = NOW()
+                WHERE store = ${row.store}
+                  AND business_date = ${row.date}
+            `;
         }
 
         const rows = await sql`
@@ -40,9 +79,12 @@ export async function GET(request: Request) {
         `;
 
         const workbook = await generateExcel(
-            rows as any,
+            rows as unknown as Parameters<
+                typeof generateExcel
+            >[0],
             start,
-            end
+            end,
+            deposits
         );
 
         const buffer =
@@ -60,12 +102,16 @@ export async function GET(request: Request) {
                 },
             }
         );
-
     } catch (error) {
         console.error(error);
 
         return Response.json(
-            { error: String(error) },
+            {
+                error:
+                    error instanceof Error
+                        ? error.message
+                        : String(error),
+            },
             { status: 500 }
         );
     }

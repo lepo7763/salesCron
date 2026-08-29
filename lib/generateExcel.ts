@@ -1,5 +1,10 @@
 import ExcelJS from "exceljs";
 
+import {
+    storeDateKey,
+    type ToastDepositsResult,
+} from "@/lib/toastDeposits";
+
 type SalesRow = {
     store: string;
     business_date: string | Date;
@@ -55,21 +60,94 @@ function getDates(start: string, end: string) {
 }
 
 function numberValue(value: unknown) {
-    if (value === null || value === undefined) {
+    if (
+        value === null ||
+        value === undefined ||
+        value === ""
+    ) {
         return null;
     }
 
-    return Number(value);
+    const parsed = Number(value);
+
+    return Number.isFinite(parsed)
+        ? parsed
+        : null;
+}
+
+function roundMoney(value: number) {
+    return Math.round(
+        (value + Number.EPSILON) * 100
+    ) / 100;
+}
+
+function markUnresolved(
+    cell: ExcelJS.Cell,
+    note: string
+) {
+    cell.value = null;
+
+    cell.fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: {
+            argb: "FFFFE699",
+        },
+    };
+
+    cell.note = note;
+}
+
+function ambiguityNote(
+    deposits: ToastDepositsResult,
+    store: string,
+    date: string
+) {
+    const groups =
+        deposits.ambiguousGroups.filter(
+            (group) =>
+                group.store === store &&
+                group.dates.includes(date)
+        );
+
+    if (groups.length === 0) {
+        return (
+            "Toast Payout Overview did not provide a normal single-day processing-fee " +
+            "match for this sales date. Manual review is required."
+        );
+    }
+
+    const details = groups
+        .map((group) => {
+            const dates =
+                group.dates.join(", ");
+
+            return (
+                `Toast exported a multi-day sales period affecting ${dates}. ` +
+                `Unassigned fees: $${group.fees.toFixed(2)}. ` +
+                `Sales period: ${group.salesPeriodStart} to ${group.salesPeriodEnd}.`
+            );
+        })
+        .join("\n");
+
+    return (
+        "Processing fee could not be assigned safely to this date.\n" +
+        details +
+        "\nManual review is required."
+    );
 }
 
 export async function generateExcel(
     rows: SalesRow[],
     start: string,
-    end: string
+    end: string,
+    deposits: ToastDepositsResult
 ) {
     const workbook = new ExcelJS.Workbook();
 
     const dates = getDates(start, end);
+    const ambiguousKeys =
+        new Set(deposits.ambiguousDateKeys);
 
     for (const store of ["N2", "N4", "N6"]) {
         const sheet = workbook.addWorksheet(store);
@@ -79,13 +157,16 @@ export async function generateExcel(
             (row) => row.store === store
         );
 
-        const dataByDate = new Map<string, SalesRow>();
+        const dataByDate =
+            new Map<string, SalesRow>();
 
         for (const row of storeRows) {
             const key =
                 row.business_date instanceof Date
                     ? dateKey(row.business_date)
-                    : String(row.business_date).slice(0, 10);
+                    : String(
+                          row.business_date
+                      ).slice(0, 10);
 
             dataByDate.set(key, row);
         }
@@ -117,16 +198,25 @@ export async function generateExcel(
         // CREATE WEEKS
         // -----------------------
 
-        for (let i = 0; i < dates.length; i++) {
+        for (
+            let i = 0;
+            i < dates.length;
+            i++
+        ) {
             const date = dates[i];
 
             // New week → write header
             if (weekStartRow === 0) {
-                const header = sheet.getRow(currentRow);
+                const header =
+                    sheet.getRow(currentRow);
 
-                HEADERS.forEach((name, index) => {
-                    header.getCell(index + 1).value = name;
-                });
+                HEADERS.forEach(
+                    (name, index) => {
+                        header.getCell(
+                            index + 1
+                        ).value = name;
+                    }
+                );
 
                 header.font = {
                     bold: true,
@@ -142,62 +232,163 @@ export async function generateExcel(
             }
 
             const excelRow = currentRow;
-            const row = sheet.getRow(excelRow);
+            const row =
+                sheet.getRow(excelRow);
 
             const key = dateKey(date);
-            const data = dataByDate.get(key);
+            const data =
+                dataByDate.get(key);
 
             row.getCell(1).value = date;
             row.getCell(1).numFmt = "mmm d";
 
+            let creditCard: number | null = null;
+
             if (data) {
                 // B — Gross
-                const netSales = numberValue(data.net_sales);
-                const salesTax = numberValue(data.tax);
+                const netSales =
+                    numberValue(
+                        data.net_sales
+                    );
+
+                const salesTax =
+                    numberValue(data.tax);
 
                 row.getCell(2).value =
-                    netSales !== null && salesTax !== null
-                        ? netSales + salesTax
+                    netSales !== null &&
+                    salesTax !== null
+                        ? netSales +
+                          salesTax
                         : null;
-                        
-                // G — CC DEP
+
+                // F — TOT CC
                 //
-                // TEMPORARY candidate:
-                // credit cards - fees
-                const creditCard =
-                    numberValue(data.credit_card_total);
+                // This comes from the Toast Payout Overview
+                // saved during the export request.
+                creditCard =
+                    numberValue(
+                        data.credit_card_total
+                    );
 
-                const fees =
-                    numberValue(data.fees);
-
-                row.getCell(7).value =
-                    creditCard !== null &&
-                    fees !== null 
-                        ? creditCard - fees 
-                        : null;
-
-                // H — Fees
-                row.getCell(8).value = fees;
+                row.getCell(6).value =
+                    creditCard;
 
                 // I — Waitr
                 row.getCell(9).value =
-                    numberValue(data.waitr);
+                    numberValue(
+                        data.waitr
+                    );
 
                 // J — DoorDash
                 row.getCell(10).value =
-                    numberValue(data.doordash);
+                    numberValue(
+                        data.doordash
+                    );
 
                 // K — Grubhub
                 row.getCell(11).value =
-                    numberValue(data.grubhub);
+                    numberValue(
+                        data.grubhub
+                    );
 
-                // M - Employee Discount
+                // M — Employee Discount
                 row.getCell(13).value =
-                    numberValue(data.employee_discount);
+                    numberValue(
+                        data.employee_discount
+                    );
 
-                // N - Void Amount
+                // N — Void Amount
                 row.getCell(14).value =
-                    numberValue(data.void_amount);
+                    numberValue(
+                        data.void_amount
+                    );
+            }
+
+            // -----------------------
+            // TOAST DEPOSITS FEES
+            // -----------------------
+
+            if (data) {
+                const depositKey =
+                    storeDateKey(
+                        store,
+                        key
+                    );
+
+                const isAmbiguous =
+                    ambiguousKeys.has(
+                        depositKey
+                    );
+
+                const hasExactFee =
+                    Object.prototype.hasOwnProperty.call(
+                        deposits.feesByStoreDate,
+                        depositKey
+                    );
+
+                if (isAmbiguous) {
+                    const note =
+                        ambiguityNote(
+                            deposits,
+                            store,
+                            key
+                        );
+
+                    markUnresolved(
+                        row.getCell(7),
+                        note
+                    );
+
+                    markUnresolved(
+                        row.getCell(8),
+                        note
+                    );
+                } else if (hasExactFee) {
+                    const fees =
+                        numberValue(data.fees) ??
+                        deposits.feesByStoreDate[depositKey];
+
+                    // H — FEES
+                    row.getCell(8).value =
+                        fees;
+
+                    // G — CC DEP.
+                    //
+                    // CC DEP = TOT CC - final
+                    // Toast processing fees.
+                    row.getCell(7).value =
+                        creditCard !== null
+                            ? roundMoney(
+                                  creditCard -
+                                      fees
+                              )
+                            : null;
+                } else if (
+                    creditCard !== null &&
+                    Math.abs(creditCard) >
+                        0.005
+                ) {
+                    // A credit-card total exists but the
+                    // uploaded deposits report has no
+                    // single-date fee row for this date.
+                    // Do not silently treat that as $0.
+                    const note =
+                        ambiguityNote(
+                            deposits,
+                            store,
+                            key
+                        );
+
+                    markUnresolved(
+                        row.getCell(7),
+                        note
+                    );
+
+                    markUnresolved(
+                        row.getCell(8),
+                        note
+                    );
+                }
             }
 
             /*
@@ -222,11 +413,8 @@ export async function generateExcel(
 
             // E — DEPOSIT intentionally blank
 
-            // F — TOT CC
-            row.getCell(6).value = {
-                formula:
-                    `IF(COUNTA(G${excelRow}:H${excelRow})=0,"",SUM(G${excelRow}:H${excelRow}))`,
-            };
+            // F — TOT CC is populated directly above
+            // from daily_sales.credit_card_total.
 
             // L — shortage
             row.getCell(12).value = {
@@ -234,28 +422,45 @@ export async function generateExcel(
                     `IF(B${excelRow}="","",E${excelRow}+F${excelRow}+I${excelRow}+J${excelRow}+K${excelRow}-B${excelRow})`,
             };
 
-
             currentRow++;
 
-            const isSaturday = date.getDay() === 6;
-            const isLastDate = i === dates.length - 1;
+            const isSaturday =
+                date.getDay() === 6;
 
-            if (isSaturday || isLastDate) {
-                const subtotalRow = currentRow;
+            const isLastDate =
+                i === dates.length - 1;
 
-                subtotalRows.push(subtotalRow);
+            if (
+                isSaturday ||
+                isLastDate
+            ) {
+                const subtotalRow =
+                    currentRow;
 
-                sheet.getCell(`A${subtotalRow}`).value =
-                    "SUBTOTAL";
+                subtotalRows.push(
+                    subtotalRow
+                );
 
-                sheet.getCell(`A${subtotalRow}`).font = {
+                sheet.getCell(
+                    `A${subtotalRow}`
+                ).value = "SUBTOTAL";
+
+                sheet.getCell(
+                    `A${subtotalRow}`
+                ).font = {
                     bold: true,
                 };
 
-                // Sum B through L
-                for (let col = 2; col <= 14; col++) {
+                // Sum B through N
+                for (
+                    let col = 2;
+                    col <= 14;
+                    col++
+                ) {
                     const letter =
-                        sheet.getColumn(col).letter;
+                        sheet.getColumn(
+                            col
+                        ).letter;
 
                     sheet.getCell(
                         `${letter}${subtotalRow}`
@@ -283,23 +488,37 @@ export async function generateExcel(
 
         const totalRow = currentRow;
 
-        sheet.getCell(`A${totalRow}`).value = "TOTAL";
+        sheet.getCell(
+            `A${totalRow}`
+        ).value = "TOTAL";
 
-        sheet.getCell(`A${totalRow}`).font = {
+        sheet.getCell(
+            `A${totalRow}`
+        ).font = {
             bold: true,
         };
 
-        for (let col = 2; col <= 14; col++) {
-            const letter = sheet.getColumn(col).letter;
+        for (
+            let col = 2;
+            col <= 14;
+            col++
+        ) {
+            const letter =
+                sheet.getColumn(col).letter;
 
-            const subtotalRefs = subtotalRows
-                .map((row) => `${letter}${row}`)
-                .join(",");
+            const subtotalRefs =
+                subtotalRows
+                    .map(
+                        (row) =>
+                            `${letter}${row}`
+                    )
+                    .join(",");
 
             sheet.getCell(
                 `${letter}${totalRow}`
             ).value = {
-                formula: `SUM(${subtotalRefs})`,
+                formula:
+                    `SUM(${subtotalRefs})`,
             };
 
             sheet.getCell(
@@ -330,19 +549,15 @@ export async function generateExcel(
             { width: 14 }, // Voids
         ];
 
-        sheet.getColumn(2).numFmt = "$#,##0.00";
-        sheet.getColumn(3).numFmt = "$#,##0.00";
-        sheet.getColumn(4).numFmt = "$#,##0.00";
-        sheet.getColumn(5).numFmt = "$#,##0.00";
-        sheet.getColumn(6).numFmt = "$#,##0.00";
-        sheet.getColumn(7).numFmt = "$#,##0.00";
-        sheet.getColumn(8).numFmt = "$#,##0.00";
-        sheet.getColumn(9).numFmt = "$#,##0.00";
-        sheet.getColumn(10).numFmt = "$#,##0.00";
-        sheet.getColumn(11).numFmt = "$#,##0.00";
-        sheet.getColumn(12).numFmt = "$#,##0.00";
-        sheet.getColumn(13).numFmt = "$#,##0.00";
-        sheet.getColumn(14).numFmt = "$#,##0.00";
+        for (
+            let col = 2;
+            col <= 14;
+            col++
+        ) {
+            sheet.getColumn(
+                col
+            ).numFmt = "$#,##0.00";
+        }
 
         sheet.views = [
             {

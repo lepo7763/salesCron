@@ -6,9 +6,6 @@ export type DailySales = {
     netSales: number | null;
     tax: number | null;
 
-    fees: number | null;
-    creditCardTotal: number | null;
-
     doorDash: number | null;
     grubhub: number | null;
     waitr: number | null;
@@ -31,9 +28,6 @@ export async function getDailySales(
     let totalAmount: number | null = null;
     let netSales: number | null = null;
     let tax: number | null = null;
-
-    let fees: number | null = null;
-    let creditCardTotal: number | null = null;
 
     let doorDash: number | null = null;
     let grubhub: number | null = null;
@@ -115,26 +109,6 @@ export async function getDailySales(
                 skip_empty_lines: true,
             }) as Record<string, string>[];
 
-            fees = rows.reduce(
-                (sum, row) =>
-                    sum + (parseFloat(row["V/MC/D Fees"]) || 0),
-                0
-            );
-
-            creditCardTotal = rows.reduce((sum, row) => {
-                const type = (row["Type"] || "").toLowerCase();
-                const status = (row["Status"] || "").toUpperCase();
-
-                if (
-                    type === "credit" &&
-                    (status === "CAPTURED" || status === "AUTHORIZED")
-                ) {
-                    return sum + (parseFloat(row["Total"]) || 0);
-                }
-
-                return sum;
-            }, 0);
-
             function sumOtherType(name: string) {
                 return rows.reduce((sum, row) => {
                     const type = (
@@ -156,8 +130,6 @@ export async function getDailySales(
             grubhub = sumOtherType("Grubhub");
             waitr = sumOtherType("Waitr");
 
-            fees = Number(fees.toFixed(2));
-            creditCardTotal = Number(creditCardTotal.toFixed(2));
             doorDash = Number(doorDash.toFixed(2));
             grubhub = Number(grubhub.toFixed(2));
             waitr = Number(waitr.toFixed(2));
@@ -254,9 +226,6 @@ export async function getDailySales(
             totalAmount,
             netSales,
             tax,
-
-            fees,
-            creditCardTotal,
 
             doorDash,
             grubhub,
