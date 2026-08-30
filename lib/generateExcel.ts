@@ -316,7 +316,18 @@ export async function generateExcel(
                         depositKey
                     );
 
-                if (isAmbiguous) {
+                if (deposits.totalRows === 0) {
+                    // No Toast CSV was attached for this export.
+                    // Preserve the values already stored in the DB.
+                    row.getCell(7).value =
+                        numberValue(
+                            data.cc_deposit
+                        );
+                    row.getCell(8).value =
+                        numberValue(
+                            data.fees
+                        );
+                } else if (isAmbiguous) {
                     const note =
                         ambiguityNote(
                             deposits,
