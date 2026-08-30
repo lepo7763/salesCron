@@ -8,6 +8,14 @@ function validDate(value: string) {
     return /^\d{4}-\d{2}-\d{2}$/.test(value);
 }
 
+function dbDate(value: unknown) {
+    if (value instanceof Date) {
+        return value.toISOString().slice(0, 10);
+    }
+
+    return String(value).slice(0, 10);
+}
+
 export async function POST(request: Request) {
     try {
         const formData = await request.formData();
@@ -56,7 +64,67 @@ export async function POST(request: Request) {
               }>
             : {};
 
+        const resolvedRows = await sql`
+            SELECT
+                store,
+                business_date,
+                credit_card_total,
+                fees,
+                cc_deposit
+            FROM daily_sales
+            WHERE business_date >= ${start}
+              AND business_date <= ${end}
+              AND (
+                  credit_card_total IS NOT NULL OR
+                  fees IS NOT NULL OR
+                  cc_deposit IS NOT NULL
+              )
+        `;
+
+        const resolvedByKey = new Map<string, {
+            credit_card_total: number | null;
+            fees: number | null;
+            cc_deposit: number | null;
+        }>();
+
+        for (const row of resolvedRows) {
+            resolvedByKey.set(`${row.store}|${dbDate(row.business_date)}`, {
+                credit_card_total: row.credit_card_total,
+                fees: row.fees,
+                cc_deposit: row.cc_deposit,
+            });
+        }
+
         for (const group of deposits.ambiguousGroups) {
+            const groupDateKeys = group.dates.map(
+                (date) => `${group.store}|${date}`
+            );
+
+            const alreadyResolved = groupDateKeys.some((key) => {
+                const row = resolvedByKey.get(key);
+                return row !== undefined &&
+                    row.credit_card_total !== null &&
+                    row.fees !== null &&
+                    row.cc_deposit !== null;
+            });
+
+            if (alreadyResolved) {
+                for (const date of group.dates) {
+                    const key = `${group.store}|${date}`;
+                    const row = resolvedByKey.get(key);
+
+                    if (row && row.fees !== null) {
+                        deposits.feesByStoreDate[key] = row.fees;
+                    }
+
+                    deposits.ambiguousDateKeys = deposits.ambiguousDateKeys.filter(
+                        (dateKey) => dateKey !== key
+                    );
+                }
+
+                continue;
+            }
+
             const manual = manualValues[group.id];
 
             if (!manual) {
