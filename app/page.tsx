@@ -39,6 +39,13 @@ type Failure = {
     error?: string | null;
 };
 
+type InventoryFailure = {
+    store: string;
+    location: string;
+    businessDate: string;
+    file: string;
+};
+
 type AmbiguousGroup = {
     id: string;
     store: string;
@@ -85,8 +92,24 @@ function displayIsoDate(value: string) {
     );
 }
 
+function workbookBlob(base64: string) {
+    const binary = window.atob(base64);
+    const bytes = new Uint8Array(binary.length);
+
+    for (let index = 0; index < binary.length; index++) {
+        bytes[index] = binary.charCodeAt(index);
+    }
+
+    return new Blob([bytes], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    });
+}
+
 export default function Home() {
     const [date, setDate] = useState<DateRange | undefined>();
+
+    const [inventoryDate, setInventoryDate] =
+        useState<DateRange | undefined>();
 
     const [dialogOpen, setDialogOpen] = useState(false);
     const [failures, setFailures] = useState<Failure[]>([]);
@@ -110,6 +133,10 @@ export default function Home() {
         useState<Record<string, ManualPayoutValue>>({});
 
     const [loading, setLoading] = useState(false);
+    const [inventoryLoading, setInventoryLoading] =
+        useState(false);
+    const [inventoryFailures, setInventoryFailures] =
+        useState<InventoryFailure[]>([]);
 
     function getSelectedRange() {
         if (!date?.from || !date?.to) {
@@ -133,6 +160,13 @@ export default function Home() {
         setDepositError(null);
         setShowDepositIssues(false);
         setManualPayoutValues({});
+    }
+
+    function handleInventoryDateSelect(
+        next: DateRange | undefined
+    ) {
+        setInventoryDate(next);
+        setInventoryFailures([]);
     }
 
     async function handleDepositFile(file: File | null) {
@@ -343,6 +377,81 @@ export default function Home() {
         }
     }
 
+    async function handleInventoryExport() {
+        if (!inventoryDate?.from || !inventoryDate?.to) {
+            return;
+        }
+
+        const range = {
+            start: format(inventoryDate.from, "yyyy-MM-dd"),
+            end: format(inventoryDate.to, "yyyy-MM-dd"),
+        };
+
+        setInventoryLoading(true);
+        setInventoryFailures([]);
+
+        try {
+            const response = await fetch(
+                "/api/inventory-export",
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify(range),
+                }
+            );
+
+            const result = await response
+                .json()
+                .catch(() => null) as {
+                    error?: string;
+                    fileName?: string;
+                    workbookBase64?: string;
+                    failures?: InventoryFailure[];
+                } | null;
+
+            if (!response.ok) {
+                throw new Error(
+                    result?.error ??
+                        "Could not generate the inventory workbook."
+                );
+            }
+
+            if (!result?.workbookBase64) {
+                throw new Error(
+                    "The inventory workbook response was empty."
+                );
+            }
+
+            const blob = workbookBlob(result.workbookBase64);
+            const fileName =
+                result.fileName ??
+                `inventory-sold-${range.start}-to-${range.end}.xlsx`;
+            const url = URL.createObjectURL(blob);
+            const anchor = document.createElement("a");
+
+            setInventoryFailures(result.failures ?? []);
+
+            anchor.href = url;
+            anchor.download = fileName;
+            document.body.appendChild(anchor);
+            anchor.click();
+            anchor.remove();
+            URL.revokeObjectURL(url);
+        } catch (error) {
+            console.error(error);
+
+            alert(
+                error instanceof Error
+                    ? error.message
+                    : "Could not export the inventory workbook."
+            );
+        } finally {
+            setInventoryLoading(false);
+        }
+    }
+
     const rangeSelected =
         Boolean(date?.from && date?.to);
 
@@ -351,16 +460,21 @@ export default function Home() {
         !previewLoading &&
         !loading;
 
+    const inventoryRangeSelected = Boolean(
+        inventoryDate?.from && inventoryDate?.to
+    );
+
     const inputKey =
         `${date?.from?.getTime() ?? ""}-${date?.to?.getTime() ?? ""}`;
 
     return (
-        <main className="min-h-screen bg-muted/30 flex items-center justify-center p-6">
+        <main className="min-h-screen bg-muted/30 flex items-start justify-center p-6 py-10">
             <div className="fixed top-6 right-6 z-50">
                 <ThemeToggle />
             </div>
 
-            <div className="w-full max-w-md rounded-xl border bg-background p-6 shadow-sm">
+            <div className="grid w-full max-w-5xl items-start gap-6 lg:grid-cols-2">
+                <div className="w-full rounded-xl border bg-background p-6 shadow-sm">
                 <div className="mb-6">
                     <h1 className="text-2xl font-semibold">
                         Sales Export
@@ -759,8 +873,132 @@ export default function Home() {
                         ? "Exporting..."
                         : previewLoading
                           ? "Checking CSV..."
-                          : "Export Excel"}
+                          : "Export Sales Excel"}
                 </Button>
+                </div>
+
+                <div className="w-full rounded-xl border bg-background p-6 shadow-sm">
+                <div className="mb-6">
+                    <h1 className="text-2xl font-semibold">
+                        Inventory Sold Export
+                    </h1>
+
+                    <p className="mt-1 text-sm text-muted-foreground">
+                        Export item and modifier quantities sold,
+                        save them to PostgreSQL, and organize them
+                        into one worksheet per location.
+                    </p>
+                </div>
+
+                <div className="space-y-2">
+                    <label className="text-sm font-medium">
+                        Date range
+                    </label>
+
+                    <Popover>
+                        <PopoverTrigger
+                            render={
+                                <Button
+                                    variant="outline"
+                                    className="w-full justify-start text-left font-normal"
+                                />
+                            }
+                        >
+                            <CalendarIcon className="mr-2 h-4 w-4" />
+
+                            {inventoryDate?.from ? (
+                                inventoryDate.to ? (
+                                    <>
+                                        {format(
+                                            inventoryDate.from,
+                                            "MMM d, yyyy"
+                                        )}
+
+                                        {" - "}
+
+                                        {format(
+                                            inventoryDate.to,
+                                            "MMM d, yyyy"
+                                        )}
+                                    </>
+                                ) : (
+                                    format(
+                                        inventoryDate.from,
+                                        "MMM d, yyyy"
+                                    )
+                                )
+                            ) : (
+                                <span>Select dates</span>
+                            )}
+                        </PopoverTrigger>
+
+                        <PopoverContent
+                            className="w-auto p-0"
+                            align="start"
+                        >
+                            <Calendar
+                                mode="range"
+                                selected={inventoryDate}
+                                onSelect={handleInventoryDateSelect}
+                                numberOfMonths={2}
+                                autoFocus
+                            />
+                        </PopoverContent>
+                    </Popover>
+                </div>
+
+                <Button
+                    className="mt-6 w-full"
+                    onClick={handleInventoryExport}
+                    disabled={
+                        !inventoryRangeSelected ||
+                        inventoryLoading
+                    }
+                >
+                    <Download className="mr-2 h-4 w-4" />
+
+                    {inventoryLoading
+                        ? "Exporting..."
+                        : "Export Inventory Excel"}
+                </Button>
+
+                {inventoryFailures.length > 0 && (
+                    <div className="mt-5 rounded-md border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
+                        <div className="flex items-start gap-2">
+                            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+
+                            <div className="min-w-0">
+                                <div className="font-medium">
+                                    Missing inventory files
+                                </div>
+
+                                <div className="mt-1 text-muted-foreground">
+                                    The workbook was exported with the
+                                    remaining available data.
+                                </div>
+
+                                <ul className="mt-3 max-h-48 space-y-1 overflow-y-auto text-xs">
+                                    {inventoryFailures.map(
+                                        (failure) => (
+                                            <li
+                                                key={`${failure.store}-${failure.businessDate}-${failure.file}`}
+                                            >
+                                                {failure.store}
+                                                {" ("}
+                                                {failure.location}
+                                                {") — "}
+                                                {failure.businessDate}
+                                                {" — "}
+                                                {failure.file}
+                                            </li>
+                                        )
+                                    )}
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+                )}
+                </div>
             </div>
 
             <AlertDialog
